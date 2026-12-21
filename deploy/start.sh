@@ -11,4 +11,4 @@ envsubst '$WORD_MCP_AUTH_TOKEN $NGINX_PORT' < /etc/nginx/templates/word-mcp.conf
 
 nginx
 
-exec python -m word_document_server
+exec word_mcp_server
