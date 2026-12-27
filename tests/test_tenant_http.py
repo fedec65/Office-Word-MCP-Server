@@ -64,7 +64,12 @@ def _wait_for_port(port: int) -> None:
 
 
 async def _call(url: str, tenant_id: str, tool: str, arguments: dict[str, object]):
-    async with Client(StreamableHttpTransport(url, headers={"X-BCC-Tenant-ID": tenant_id})) as client:
+    async with Client(
+        StreamableHttpTransport(
+            url,
+            headers={"X-BCC-Tenant-ID": tenant_id, "Authorization": "Bearer word-token"},
+        )
+    ) as client:
         return await client.call_tool(tool, arguments)
 
 
@@ -85,6 +90,7 @@ async def test_multi_tenant_http_isolates_documents(tmp_path: Path) -> None:
         MCP_HOST="127.0.0.1",
         PORT=str(port),
         WORD_MCP_MULTI_TENANT="1",
+        WORD_MCP_AUTH_TOKEN="word-token",
         WORD_FILES_PATH=str(tmp_path),
         WORD_MCP_ENABLED_TOOLS="create_document,list_available_documents,get_document_text",
     )
@@ -119,6 +125,7 @@ async def test_multi_tenant_http_isolates_documents(tmp_path: Path) -> None:
         async with httpx2.AsyncClient() as http:
             response = await http.post(
                 url,
+                headers={"Authorization": "Bearer word-token"},
                 json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
             )
         assert response.status_code == 400
@@ -166,3 +173,33 @@ async def test_tenant_middleware_restricts_existing_root_permissions(tmp_path: P
     app = _tenant_module().TenantMiddleware(ok_app, tmp_path)
     assert await _request(app, [(b"x-bcc-tenant-id", TENANT_A.encode())]) == 200
     assert root.stat().st_mode & 0o777 == 0o700
+
+
+@pytest.mark.anyio
+async def test_tenant_middleware_binds_mcp_sessions_to_the_initial_tenant(tmp_path: Path) -> None:
+    async def session_app(scope: Any, receive: Any, send: Any) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"mcp-session-id", b"session-1")],
+            }
+        )
+
+    app = _tenant_module().TenantMiddleware(session_app, tmp_path)
+    assert await _request(app, [(b"x-bcc-tenant-id", TENANT_A.encode())]) == 200
+    session = (b"mcp-session-id", b"session-1")
+    assert await _request(app, [(b"x-bcc-tenant-id", TENANT_A.encode()), session]) == 200
+    assert await _request(app, [(b"x-bcc-tenant-id", TENANT_B.encode()), session]) == 403
+
+
+@pytest.mark.anyio
+async def test_tenant_middleware_can_require_bearer_authentication(tmp_path: Path) -> None:
+    async def ok_app(scope: Any, receive: Any, send: Any) -> None:
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    app = _tenant_module().TenantMiddleware(ok_app, tmp_path, auth_token="secret")
+    tenant = (b"x-bcc-tenant-id", TENANT_A.encode())
+    assert await _request(app, [tenant]) == 401
+    assert await _request(app, [tenant, (b"authorization", b"Bearer wrong")]) == 401
+    assert await _request(app, [tenant, (b"authorization", b"Bearer secret")]) == 200

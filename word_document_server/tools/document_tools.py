@@ -107,7 +107,7 @@ async def list_available_documents(directory: str = ".") -> str:
         
         result = f"Found {len(docx_files)} Word documents in {directory}:\n"
         for file in docx_files:
-            file_path = os.path.join(directory, file)
+            file_path = resolve_tenant_path(os.path.join(directory, file))
             size = os.path.getsize(file_path) / 1024  # KB
             result += f"- {file} ({size:.2f} KB)\n"
         
@@ -123,10 +123,15 @@ async def copy_document(source_filename: str, destination_filename: Optional[str
         source_filename: Path to the source document
         destination_filename: Optional path for the copy. If not provided, a default name will be generated.
     """
+    display_source = source_filename
+    if not display_source.endswith('.docx'):
+        display_source += '.docx'
+    if destination_filename is None:
+        base, ext = os.path.splitext(display_source)
+        destination_filename = f"{base}_copy{ext}"
+
     source_filename = ensure_docx_extension(source_filename)
-    
-    if destination_filename:
-        destination_filename = ensure_docx_extension(destination_filename)
+    destination_filename = ensure_docx_extension(destination_filename)
     
     success, message, new_path = create_document_copy(source_filename, destination_filename)
     if success:

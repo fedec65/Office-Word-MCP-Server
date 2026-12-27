@@ -1,5 +1,6 @@
 import asyncio
 import importlib
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -14,6 +15,8 @@ from word_document_server.tools.content_tools import (
     replace_paragraph_block_below_header_tool,
 )
 from word_document_server.tools.extended_document_tools import convert_to_pdf
+from word_document_server.tools import content_tools
+from word_document_server.tools.document_tools import copy_document, list_available_documents
 from word_document_server.core.footnotes import add_footnote_robust, delete_footnote_robust
 from word_document_server.tools.footnote_tools import (
     add_footnote_after_text,
@@ -56,6 +59,7 @@ def test_tenant_paths_are_rooted_and_accept_absolute_paths_inside(
     tokens = _activate_tenant(tenant_files, root)
     try:
         assert tenant_files.resolve_tenant_path("same.docx") == str(root / "same.docx")
+        assert tenant_files.resolve_tenant_path("~draft.docx") == str(root / "~draft.docx")
         assert tenant_files.resolve_tenant_path(str(root / "inside.docx")) == str(root / "inside.docx")
         assert ensure_docx_extension("same") == str(root / "same.docx")
     finally:
@@ -226,5 +230,103 @@ def test_core_footnote_inputs_cannot_escape_the_tenant(
     try:
         with pytest.raises(ValueError, match="outside"):
             tool(filename=str(outside), **kwargs)
+    finally:
+        _reset_tenant(tenant_files, tokens)
+
+
+@pytest.mark.parametrize("tenant_mode", [False, True])
+def test_content_wrappers_preserve_uppercase_extension(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tenant_mode: bool
+) -> None:
+    captured = {}
+
+    def fake_replace(filename, *args):
+        captured["filename"] = filename
+        return "ok"
+
+    monkeypatch.setattr(content_tools, "replace_paragraph_block_below_header", fake_replace)
+    tenant_files = _tenant_module()
+    root = tmp_path / TENANT_A
+    if tenant_mode:
+        monkeypatch.setenv("WORD_MCP_MULTI_TENANT", "1")
+        tokens = _activate_tenant(tenant_files, root)
+        filename = str(root / "Report.DOCX")
+    else:
+        monkeypatch.delenv("WORD_MCP_MULTI_TENANT", raising=False)
+        tokens = None
+        filename = "Report.DOCX"
+    try:
+        result = asyncio.run(
+            replace_paragraph_block_below_header_tool(filename, "Header", ["text"])
+        )
+        assert result == "ok"
+        assert captured["filename"] == filename
+    finally:
+        if tokens is not None:
+            _reset_tenant(tenant_files, tokens)
+
+
+def test_copy_default_destination_uses_the_requested_symlink_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("WORD_MCP_MULTI_TENANT", "1")
+    tenant_files = _tenant_module()
+    root = tmp_path / TENANT_A
+    archive = root / "archive"
+    archive.mkdir(parents=True)
+    (archive / "report.docx").write_bytes(b"source")
+    (archive / "report_copy.docx").write_bytes(b"keep")
+    (root / "current.docx").symlink_to(archive / "report.docx")
+    tokens = _activate_tenant(tenant_files, root)
+    try:
+        result = asyncio.run(copy_document("current.docx"))
+        assert "success" not in result.lower() or "current_copy.docx" in result
+        assert (root / "current_copy.docx").read_bytes() == b"source"
+        assert (archive / "report_copy.docx").read_bytes() == b"keep"
+    finally:
+        _reset_tenant(tenant_files, tokens)
+
+
+def test_pdf_default_destination_uses_the_requested_symlink_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("WORD_MCP_MULTI_TENANT", "1")
+    tenant_files = _tenant_module()
+    root = tmp_path / TENANT_A
+    archive = root / "archive"
+    archive.mkdir(parents=True)
+    (archive / "report.docx").write_bytes(b"source")
+    (root / "current.docx").symlink_to(archive / "report.docx")
+    captured = {}
+
+    def fake_convert(source, destination):
+        captured["destination"] = destination
+        Path(destination).write_bytes(b"pdf")
+
+    monkeypatch.setitem(sys.modules, "docx2pdf", SimpleNamespace(convert=fake_convert))
+    monkeypatch.setattr("word_document_server.tools.extended_document_tools.platform.system", lambda: "Windows")
+    tokens = _activate_tenant(tenant_files, root)
+    try:
+        asyncio.run(convert_to_pdf("current.docx"))
+        assert captured["destination"] == str(root / "current.pdf")
+    finally:
+        _reset_tenant(tenant_files, tokens)
+
+
+def test_listing_rejects_symlinks_outside_the_tenant(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("WORD_MCP_MULTI_TENANT", "1")
+    tenant_files = _tenant_module()
+    root = tmp_path / TENANT_A
+    root.mkdir()
+    outside = tmp_path / "outside.docx"
+    outside.write_bytes(b"secret")
+    (root / "link.docx").symlink_to(outside)
+    tokens = _activate_tenant(tenant_files, root)
+    try:
+        result = asyncio.run(list_available_documents("."))
+        assert "outside" in result
+        assert "2.0 KB" not in result
     finally:
         _reset_tenant(tenant_files, tokens)

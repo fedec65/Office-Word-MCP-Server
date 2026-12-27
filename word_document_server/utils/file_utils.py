@@ -63,6 +63,7 @@ def create_document_copy(source_path: str, dest_path: Optional[str] = None) -> T
         # Generate a new filename if not provided
         base, ext = os.path.splitext(source_path)
         dest_path = f"{base}_copy{ext}"
+    dest_path = resolve_tenant_path(dest_path)
     
     try:
         # Simple file copy

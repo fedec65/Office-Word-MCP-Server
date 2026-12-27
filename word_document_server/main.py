@@ -752,10 +752,14 @@ def run_server():
             print(f"Server running on streamable-http transport at http://{config['host']}:{config['port']}{config['path']}")
             transport_options = {}
             if os.getenv('WORD_MCP_MULTI_TENANT') == '1':
+                auth_token = os.getenv('WORD_MCP_AUTH_TOKEN')
+                if not auth_token:
+                    sys.exit('WORD_MCP_AUTH_TOKEN is required when WORD_MCP_MULTI_TENANT=1')
                 transport_options['middleware'] = [
                     Middleware(
                         TenantMiddleware,
                         base_dir=Path(os.getenv('WORD_FILES_PATH', './documents')),
+                        auth_token=auth_token,
                     )
                 ]
             mcp.run(
