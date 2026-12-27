@@ -8,11 +8,13 @@ import json
 import subprocess
 import platform
 import shutil
+import tempfile
 from typing import Dict, List, Optional, Any, Union, Tuple
 from docx import Document
 
 from word_document_server.utils.file_utils import check_file_writeable, ensure_docx_extension
 from word_document_server.utils.extended_document_utils import get_paragraph_text, find_text
+from word_document_server.utils.tenant_files import resolve_tenant_path
 
 
 async def get_paragraph_text_from_document(filename: str, paragraph_index: int) -> str:
@@ -71,18 +73,22 @@ async def convert_to_pdf(filename: str, output_filename: Optional[str] = None) -
         output_filename: Optional path for the output PDF. If not provided, 
                          will use the same name with .pdf extension
     """
-    filename = ensure_docx_extension(filename)
-    
-    if not os.path.exists(filename):
-        return f"Document {filename} does not exist"
-    
-    # Generate output filename if not provided
+    display_filename = filename
+    if not display_filename.endswith('.docx'):
+        display_filename += '.docx'
     if not output_filename:
-        base_name, _ = os.path.splitext(filename)
+        base_name, _ = os.path.splitext(display_filename)
         output_filename = f"{base_name}.pdf"
     elif not output_filename.lower().endswith('.pdf'):
         output_filename = f"{output_filename}.pdf"
+
+    filename = ensure_docx_extension(filename)
+
+    if not os.path.exists(filename):
+        return f"Document {filename} does not exist"
     
+    output_filename = resolve_tenant_path(output_filename)
+
     # Convert to absolute path if not already
     if not os.path.isabs(output_filename):
         output_filename = os.path.abspath(output_filename)
@@ -127,31 +133,20 @@ async def convert_to_pdf(filename: str, output_filename: Optional[str] = None) -
                 try:
                     output_dir_for_lo = os.path.dirname(output_filename) or '.'
                     os.makedirs(output_dir_for_lo, exist_ok=True)
-                    
-                    cmd = [cmd_name, '--headless', '--convert-to', 'pdf', '--outdir', output_dir_for_lo, filename]
-                    result = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
+                    with tempfile.TemporaryDirectory(dir=output_dir_for_lo, prefix=".word-mcp-") as temp_dir:
+                        cmd = [cmd_name, '--headless', '--convert-to', 'pdf', '--outdir', temp_dir, filename]
+                        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60, check=False)
 
-                    if result.returncode == 0:
-                        # LibreOffice typically creates a PDF with the same base name as the source file.
-                        # e.g., 'mydoc.docx' -> 'mydoc.pdf'
-                        base_name = os.path.splitext(os.path.basename(filename))[0]
-                        created_pdf_name = f"{base_name}.pdf"
-                        created_pdf_path = os.path.join(output_dir_for_lo, created_pdf_name)
-
-                        # If the created file exists, move it to the desired output_filename if necessary.
-                        if os.path.exists(created_pdf_path):
-                            if created_pdf_path != output_filename:
+                        if result.returncode == 0:
+                            base_name = os.path.splitext(os.path.basename(filename))[0]
+                            created_pdf_path = os.path.join(temp_dir, f"{base_name}.pdf")
+                            if os.path.exists(created_pdf_path):
                                 shutil.move(created_pdf_path, output_filename)
-                            
-                            # Final check: does the target file now exist?
-                            if os.path.exists(output_filename):
-                                return f"Document successfully converted to PDF via {cmd_name}: {output_filename}"
-                        
-                        # If we get here, soffice returned 0 but the expected file wasn't created.
-                        errors.append(f"{cmd_name} returned success code, but output file '{created_pdf_path}' was not found.")
-                        # Continue to the next command or fallback.
-                    else:
-                        errors.append(f"{cmd_name} failed. Stderr: {result.stderr.strip()}")
+                                if os.path.exists(output_filename):
+                                    return f"Document successfully converted to PDF via {cmd_name}: {output_filename}"
+                            errors.append(f"{cmd_name} returned success code, but output file '{created_pdf_path}' was not found.")
+                        else:
+                            errors.append(f"{cmd_name} failed. Stderr: {result.stderr.strip()}")
                 except FileNotFoundError:
                     errors.append(f"Command '{cmd_name}' not found.")
                 except (subprocess.SubprocessError, Exception) as e:

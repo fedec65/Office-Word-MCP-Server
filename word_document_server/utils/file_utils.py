@@ -5,6 +5,8 @@ import os
 from typing import Tuple, Optional
 import shutil
 
+from word_document_server.utils.tenant_files import resolve_tenant_path
+
 
 def check_file_writeable(filepath: str) -> Tuple[bool, str]:
     """
@@ -61,6 +63,7 @@ def create_document_copy(source_path: str, dest_path: Optional[str] = None) -> T
         # Generate a new filename if not provided
         base, ext = os.path.splitext(source_path)
         dest_path = f"{base}_copy{ext}"
+    dest_path = resolve_tenant_path(dest_path)
     
     try:
         # Simple file copy
@@ -81,5 +84,5 @@ def ensure_docx_extension(filename: str) -> str:
         Filename with .docx extension
     """
     if not filename.endswith('.docx'):
-        return filename + '.docx'
-    return filename
+        filename += '.docx'
+    return resolve_tenant_path(filename)

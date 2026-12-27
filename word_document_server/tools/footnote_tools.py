@@ -15,6 +15,7 @@ from docx.shared import Pt
 from docx.enum.style import WD_STYLE_TYPE
 
 from word_document_server.utils.file_utils import check_file_writeable, ensure_docx_extension
+from word_document_server.utils.tenant_files import resolve_tenant_path
 from word_document_server.core.footnotes import (
     find_footnote_references,
     get_format_symbols,
@@ -647,6 +648,7 @@ async def add_footnote_after_text_robust(
     # Handle output filename by copying first if needed
     working_file = filename
     if output_filename:
+        output_filename = resolve_tenant_path(output_filename)
         import shutil
         shutil.copy2(filename, output_filename)
         working_file = output_filename
@@ -672,6 +674,7 @@ async def add_footnote_before_text_robust(
     # Handle output filename
     working_file = filename
     if output_filename:
+        output_filename = resolve_tenant_path(output_filename)
         import shutil
         shutil.copy2(filename, output_filename)
         working_file = output_filename
@@ -697,6 +700,7 @@ async def delete_footnote_from_document_robust(
     # Handle output filename
     working_file = filename
     if output_filename:
+        output_filename = resolve_tenant_path(output_filename)
         import shutil
         shutil.copy2(filename, output_filename)
         working_file = output_filename

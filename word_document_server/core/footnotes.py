@@ -10,6 +10,7 @@ from typing import Optional, Tuple, Dict, Any, List
 from lxml import etree
 from docx import Document
 from docx.oxml.ns import qn
+from word_document_server.utils.tenant_files import resolve_tenant_path
 
 # Namespace definitions
 W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -296,6 +297,8 @@ def add_footnote_robust(
     This is the main production-ready function with all fixes applied.
     """
     
+    filename = resolve_tenant_path(filename)
+
     # Validate inputs
     if not search_text and paragraph_index is None:
         return False, "Must provide either search_text or paragraph_index", None
@@ -307,6 +310,8 @@ def add_footnote_robust(
         return False, f"File not found: {filename}", None
     
     # Set working file
+    if output_filename:
+        output_filename = resolve_tenant_path(output_filename)
     working_file = output_filename if output_filename else filename
     if output_filename and filename != output_filename:
         import shutil
@@ -497,6 +502,7 @@ def delete_footnote_robust(
     clean_orphans: bool = True
 ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
     """Delete a footnote with comprehensive cleanup."""
+    filename = resolve_tenant_path(filename)
     
     if not footnote_id and not search_text:
         return False, "Must provide either footnote_id or search_text", None
@@ -505,6 +511,8 @@ def delete_footnote_robust(
         return False, f"File not found: {filename}", None
     
     # Set working file
+    if output_filename:
+        output_filename = resolve_tenant_path(output_filename)
     working_file = output_filename if output_filename else filename
     if output_filename and filename != output_filename:
         import shutil

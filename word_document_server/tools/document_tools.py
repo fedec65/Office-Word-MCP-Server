@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Any
 from docx import Document
 
 from word_document_server.utils.file_utils import check_file_writeable, ensure_docx_extension, create_document_copy
+from word_document_server.utils.tenant_files import resolve_tenant_path
 from word_document_server.utils.document_utils import get_document_properties, extract_document_text, get_document_structure, get_document_xml, insert_header_near_text, insert_line_or_paragraph_near_text
 from word_document_server.core.styles import ensure_heading_style, ensure_table_style
 
@@ -95,6 +96,7 @@ async def list_available_documents(directory: str = ".") -> str:
         directory: Directory to search for Word documents
     """
     try:
+        directory = resolve_tenant_path(directory)
         if not os.path.exists(directory):
             return f"Directory {directory} does not exist"
         
@@ -105,7 +107,7 @@ async def list_available_documents(directory: str = ".") -> str:
         
         result = f"Found {len(docx_files)} Word documents in {directory}:\n"
         for file in docx_files:
-            file_path = os.path.join(directory, file)
+            file_path = resolve_tenant_path(os.path.join(directory, file))
             size = os.path.getsize(file_path) / 1024  # KB
             result += f"- {file} ({size:.2f} KB)\n"
         
@@ -121,10 +123,15 @@ async def copy_document(source_filename: str, destination_filename: Optional[str
         source_filename: Path to the source document
         destination_filename: Optional path for the copy. If not provided, a default name will be generated.
     """
+    display_source = source_filename
+    if not display_source.endswith('.docx'):
+        display_source += '.docx'
+    if destination_filename is None:
+        base, ext = os.path.splitext(display_source)
+        destination_filename = f"{base}_copy{ext}"
+
     source_filename = ensure_docx_extension(source_filename)
-    
-    if destination_filename:
-        destination_filename = ensure_docx_extension(destination_filename)
+    destination_filename = ensure_docx_extension(destination_filename)
     
     success, message, new_path = create_document_copy(source_filename, destination_filename)
     if success:
@@ -211,4 +218,4 @@ async def merge_documents(target_filename: str, source_filenames: List[str], add
 
 async def get_document_xml_tool(filename: str) -> str:
     """Get the raw XML structure of a Word document."""
-    return get_document_xml(filename)
+    return get_document_xml(resolve_tenant_path(filename))

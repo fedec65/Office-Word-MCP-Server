@@ -331,6 +331,19 @@ get_comments_by_author(filename, author)
 get_comments_for_paragraph(filename, paragraph_index)
 ```
 
+## Multi-tenant HTTP workspaces
+
+For a shared authenticated deployment, set `WORD_MCP_MULTI_TENANT=1` and configure
+`WORD_FILES_PATH` (default `./documents`; `/app/documents` in the Docker image). Every Streamable
+HTTP request must then carry a canonical tenant UUID in `X-BCC-Tenant-ID`, supplied by the trusted
+API rather than by tool arguments. `WORD_MCP_AUTH_TOKEN` is required in this mode and checked by the
+HTTP middleware; each MCP session is also pinned to its initializing tenant. Documents, images and
+generated files are confined to
+`<WORD_FILES_PATH>/<tenant_uuid>`; the directory is created automatically on first use. Absolute
+paths are accepted only inside the current tenant directory, and traversal or symlink escapes are
+rejected. The Docker nginx template forwards this header. Stdio and HTTP without the option retain
+the existing single-workspace behavior.
+
 ## Troubleshooting
 
 ### Common Issues
