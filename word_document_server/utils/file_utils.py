@@ -5,6 +5,8 @@ import os
 from typing import Tuple, Optional
 import shutil
 
+from word_document_server.utils.tenant_files import resolve_tenant_path
+
 
 def check_file_writeable(filepath: str) -> Tuple[bool, str]:
     """
@@ -81,5 +83,5 @@ def ensure_docx_extension(filename: str) -> str:
         Filename with .docx extension
     """
     if not filename.endswith('.docx'):
-        return filename + '.docx'
-    return filename
+        filename += '.docx'
+    return resolve_tenant_path(filename)

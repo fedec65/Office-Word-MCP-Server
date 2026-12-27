@@ -6,7 +6,10 @@ Supports multiple transports: stdio, sse, and streamable-http using standalone F
 
 import os
 import sys
+from pathlib import Path
+
 from dotenv import load_dotenv
+from starlette.middleware import Middleware
 
 # Load environment variables from .env file
 print("Loading configuration from .env file...")
@@ -26,6 +29,7 @@ from word_document_server.tools import (
 )
 from word_document_server.tools.content_tools import replace_paragraph_block_below_header_tool
 from word_document_server.tools.content_tools import replace_block_between_manual_anchors_tool
+from word_document_server.utils.tenant_files import TenantMiddleware
 
 def get_transport_config():
     """
@@ -746,11 +750,20 @@ def run_server():
         elif transport_type == 'streamable-http':
             # Run with streamable HTTP transport
             print(f"Server running on streamable-http transport at http://{config['host']}:{config['port']}{config['path']}")
+            transport_options = {}
+            if os.getenv('WORD_MCP_MULTI_TENANT') == '1':
+                transport_options['middleware'] = [
+                    Middleware(
+                        TenantMiddleware,
+                        base_dir=Path(os.getenv('WORD_FILES_PATH', './documents')),
+                    )
+                ]
             mcp.run(
                 transport='streamable-http',
                 host=config['host'],
                 port=config['port'],
-                path=config['path']
+                path=config['path'],
+                **transport_options
             )
             
         elif transport_type == 'sse':

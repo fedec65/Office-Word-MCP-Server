@@ -13,6 +13,7 @@ from docx import Document
 
 from word_document_server.utils.file_utils import check_file_writeable, ensure_docx_extension
 from word_document_server.utils.extended_document_utils import get_paragraph_text, find_text
+from word_document_server.utils.tenant_files import resolve_tenant_path
 
 
 async def get_paragraph_text_from_document(filename: str, paragraph_index: int) -> str:
@@ -83,6 +84,8 @@ async def convert_to_pdf(filename: str, output_filename: Optional[str] = None) -
     elif not output_filename.lower().endswith('.pdf'):
         output_filename = f"{output_filename}.pdf"
     
+    output_filename = resolve_tenant_path(output_filename)
+
     # Convert to absolute path if not already
     if not os.path.isabs(output_filename):
         output_filename = os.path.abspath(output_filename)
